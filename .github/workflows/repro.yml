@@ -1,0 +1,30 @@
+name: repro-167
+on:
+  push:
+    branches: [ 'repro/issue-167' ]
+jobs:
+  repro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        splunk: [ "9.0", "latest" ]
+    services:
+      splunk:
+        image: splunk/splunk:${{ matrix.splunk }}
+        env:
+          SPLUNK_START_ARGS: --accept-license
+          SPLUNK_GENERAL_TERMS: --accept-sgt-current-at-splunk-com
+          SPLUNK_PASSWORD: password
+        ports: [ "8089:8089" ]
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-go@v5
+      with: { go-version: '1.22' }
+    - uses: hashicorp/setup-terraform@v3
+      with: { terraform_version: "1.1.7", terraform_wrapper: false }
+    - run: go build -o bin/terraform-provider-splunk .
+    - run: python3 -u repro/repro.py
+      env:
+        CONTAINER: ${{ job.services.splunk.id }}
