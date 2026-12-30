@@ -41,15 +41,14 @@ def splunk(*a):
     print(p.stdout[-600:]); return p.returncode
 wait()
 print("version", json.loads(rest("/services/server/info?output_mode=json"))["entry"][0]["content"]["version"])
-for k, v in list(VAL.items()):
-    try: rest(BASE, {"name": "probe " + k, "search": v, "action.email.message.alert": v, "description": v})
-    except urllib.error.HTTPError as e:
-        print("REJECTED", k, e.read().decode()[:300]); del VAL[k]
-probe("straight after create")
-print(tf("apply", "-auto-approve")[1])
-plan("straight after apply")
-splunk("sh", "-c", "cat -A /opt/splunk/etc/users/admin/search/local/savedsearches.conf | head -60")
-rest(BASE + "/_reload"); plan("after _reload"); probe("after _reload")
-print("restart rc", splunk("/opt/splunk/bin/splunk", "restart")); wait()
-plan("after restart"); probe("after restart")
-print(tf("apply", "-auto-approve")); plan("after re-apply")
+def step(stage):
+    rc, out = tf("plan", "-detailed-exitcode")
+    print(f"RESULT {stage:28} plan={'clean' if rc == 0 else 'DIFF' if rc == 2 else 'ERROR ' + out}  search ends with newline={get('issue167 heredoc')[0].endswith(chr(10))}")
+def apply():
+    rc, out = tf("apply", "-auto-approve"); print("RESULT apply rc", rc, [l for l in out.splitlines() if l.startswith("Apply")])
+apply(); step("after create")
+src = open("repro/main.tf").read(); open("repro/main.tf", "w").write(src.replace("| stats count by", "| stats dc(user) by"))
+apply(); step("after update")
+rest(BASE + "/_reload"); step("after update + _reload")
+assert splunk("/opt/splunk/bin/splunk", "restart") == 0
+wait(); step("after update + restart")

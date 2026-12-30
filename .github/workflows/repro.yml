@@ -3,13 +3,19 @@ on:
   push:
     branches: [ 'repro/issue-167' ]
 jobs:
-  repro:
+  verify:
+    name: ${{ matrix.kind }} ${{ matrix.code }} splunk-${{ matrix.splunk }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        kind: [ repro, acc ]
+        code: [ master, fix ]
         splunk: [ "9.0", "latest" ]
+        include:
+          - { kind: full, code: master, splunk: latest }
+          - { kind: full, code: fix, splunk: latest }
     services:
       splunk:
         image: splunk/splunk:${{ matrix.splunk }}
@@ -17,14 +23,26 @@ jobs:
           SPLUNK_START_ARGS: --accept-license
           SPLUNK_GENERAL_TERMS: --accept-sgt-current-at-splunk-com
           SPLUNK_PASSWORD: password
-        ports: [ "8089:8089" ]
+        ports: [ "8000:8000", "8089:8089" ]
+        volumes: [ "${{ github.workspace }}:/workspace" ]
+    env: { TF_ACC: 1, SPLUNK_HOME: /opt/splunk, SPLUNK_URL: "localhost:8089", SPLUNK_USERNAME: admin, SPLUNK_PASSWORD: password }
     steps:
     - uses: actions/checkout@v4
+      with: { fetch-depth: 0 }
     - uses: actions/setup-go@v5
       with: { go-version: '1.22' }
     - uses: hashicorp/setup-terraform@v3
       with: { terraform_version: "1.1.7", terraform_wrapper: false }
+    - if: matrix.code == 'master'
+      run: git checkout eda4310 -- splunk/resource_splunk_saved_searches.go
     - run: go build -o bin/terraform-provider-splunk .
-    - run: python3 -u repro/repro.py
-      env:
-        CONTAINER: ${{ job.services.splunk.id }}
+    - if: matrix.kind == 'repro'
+      run: python3 -u repro/repro.py
+      env: { CONTAINER: "${{ job.services.splunk.id }}" }
+    - if: matrix.kind == 'acc'
+      run: go test ./splunk -v -run 'SavedSearches(Heredoc|IgnoresConfWhitespace)'
+    - if: matrix.kind == 'full'
+      run: |
+        terraform -chdir=terraform init
+        terraform -chdir=terraform apply --auto-approve
+        go test ./... -v
