@@ -6,10 +6,10 @@ def rest(path, data=None):
     r = urllib.request.Request("https://localhost:8089" + path, body, {"Authorization": AUTH})
     return urllib.request.urlopen(r, context=ctx, timeout=60).read()
 def wait():
-    for _ in range(120):
+    for _ in range(400):
         try:
             rest("/services/server/info"); rest("/servicesNS/admin/search/saved/searches?count=1"); return
-        except Exception: time.sleep(5)
+        except Exception: time.sleep(1)
     raise SystemExit("splunk not ready")
 BASE = "/servicesNS/admin/search/saved/searches"
 def get(name):
@@ -41,8 +41,10 @@ def splunk(*a):
     print(p.stdout[-600:]); return p.returncode
 wait()
 print("version", json.loads(rest("/services/server/info?output_mode=json"))["entry"][0]["content"]["version"])
-for k, v in VAL.items():
-    rest(BASE, {"name": "probe " + k, "search": v, "action.email.message.alert": v, "description": v})
+for k, v in list(VAL.items()):
+    try: rest(BASE, {"name": "probe " + k, "search": v, "action.email.message.alert": v, "description": v})
+    except urllib.error.HTTPError as e:
+        print("REJECTED", k, e.read().decode()[:300]); del VAL[k]
 probe("straight after create")
 print(tf("apply", "-auto-approve")[1])
 plan("straight after apply")
